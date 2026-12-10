@@ -1,0 +1,5 @@
+paper.tex
+paper.log
+*.aux
+*.out
+figures/*.png

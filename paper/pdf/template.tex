@@ -1,0 +1,46 @@
+% Pandoc template: arXiv preprint layout (kourgeorge/arxiv-style, MIT), XeLaTeX/Tectonic.
+\documentclass{article}
+\usepackage{arxiv-style/arxiv}
+
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setmonofont[Scale=MatchLowercase]{Inconsolatazi4-Regular.otf}[BoldFont=Inconsolatazi4-Bold.otf]
+\setmathfont{texgyretermes-math.otf}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{longtable,booktabs,array,calc}
+\usepackage{etoolbox}
+\usepackage{caption}
+\captionsetup{font=small,labelsep=colon,skip=6pt}
+\captionsetup[longtable]{position=top}
+\providecommand{\tablefont}{\small}
+\AtBeginEnvironment{longtable}{\tablefont\renewcommand{\arraystretch}{1.1}}
+\setlength{\LTpre}{8pt}\setlength{\LTpost}{8pt}
+\usepackage{fvextra}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{xurl}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=MidnightBlue,urlcolor=MidnightBlue,citecolor=MidnightBlue,
+  pdftitle={$title$},pdfauthor={$author$}}
+\urlstyle{tt}
+\setcounter{secnumdepth}{2}
+
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcommand{\pandocbounded}[1]{#1}
+\newcounter{none}
+
+\title{$title$}
+\author{\textbf{$author$}}
+\date{$date$}
+\renewcommand{\shorttitle}{$shorttitle$}
+\renewcommand{\headeright}{A Preprint}
+\renewcommand{\undertitle}{A Preprint}
+
+\begin{document}
+\maketitle
+$body$
+\end{document}

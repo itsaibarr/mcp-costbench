@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite the paper."
+title: "One program instead of a loop: a pre-registered comparison of code-writing and tool-calling LLM agents over MCP"
+type: software
+authors:
+  - given-names: Aibar
+    family-names: Yerzhuman
+license: MIT
+repository-code: "https://github.com/itsaibarr/mcp-costbench"
+date-released: "2026-12-09"
+version: "1.0.0"
+keywords:
+  - LLM agents
+  - Model Context Protocol
+  - code mode
+  - tool calling
+  - prompt caching
+  - pre-registration
+preferred-citation:
+  type: report
+  title: "One program instead of a loop: a pre-registered comparison of code-writing and tool-calling LLM agents over MCP"
+  authors:
+    - given-names: Aibar
+      family-names: Yerzhuman
+  year: 2026

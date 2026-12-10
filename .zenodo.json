@@ -1,0 +1,8 @@
+{
+  "title": "One program instead of a loop: a pre-registered comparison of code-writing and tool-calling LLM agents over MCP",
+  "upload_type": "software",
+  "description": "Code, paper and per-request records for a pre-registered comparison of an LLM agent that writes one Python program over MCP tools with the standard tool-calling loop (Claude Sonnet 5.5, WorkBench, two tests of 581 paired requests). The mcp-costbench package runs the comparison on any MCP benchmark; `mcp-costbench repro` rebuilds the paper's tables from the released records.",
+  "creators": [{"name": "Yerzhuman, Aibar"}],
+  "license": "MIT",
+  "keywords": ["LLM agents", "Model Context Protocol", "code mode", "tool calling", "prompt caching", "pre-registration"]
+}

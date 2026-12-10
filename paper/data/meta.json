@@ -1,0 +1,214 @@
+{
+ "test1": {
+  "run": "a6-test",
+  "arms": [
+   "b0",
+   "p2"
+  ],
+  "launches": [
+   {
+    "commit": "60133915ea5aba9276ca02773bf9e56050c10ffe",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a6-test",
+     "gate": "NA",
+     "limit": null,
+     "pair_every": 4,
+     "pair_split": null,
+     "resume": false,
+     "est": 0.018,
+     "arms": "b0,p2"
+    },
+    "started": "2026-12-07T07:39:30.513344"
+   },
+   {
+    "commit": "60133915ea5aba9276ca02773bf9e56050c10ffe",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a6-test",
+     "gate": "NA",
+     "limit": null,
+     "pair_every": 4,
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p2"
+    },
+    "started": "2026-12-07T09:39:45.655937"
+   }
+  ]
+ },
+ "test2": {
+  "run": "a8-test",
+  "arms": [
+   "b0",
+   "p4"
+  ],
+  "launches": [
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": false,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T10:47:50.563528"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T11:03:20.868156"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T11:07:03.757360"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T11:09:19.750477"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T11:55:45.930284"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T12:20:38.590957"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T12:25:04.761534"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T12:31:07.540531"
+   },
+   {
+    "commit": "de8650cc1de8b85b0ed47116a2e7ab935bc8d2db",
+    "dirty": false,
+    "args": {
+     "stream": "test",
+     "run_id": "a8-test",
+     "gate": "P4",
+     "limit": null,
+     "pair_every": 4,
+     "pair_offset": 2,
+     "p_arm": "p4",
+     "pair_split": null,
+     "resume": true,
+     "est": 0.018,
+     "arms": "b0,p4"
+    },
+    "started": "2026-12-08T12:48:04.502664"
+   }
+  ]
+ }
+}
