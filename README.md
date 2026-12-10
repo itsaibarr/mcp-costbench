@@ -6,7 +6,11 @@ that calls the tools. Runs are paired (both designs on the same requests), inter
 and a run is judged against pass rules fixed before it starts.
 
 This is the code behind the paper *One program instead of a loop: a pre-registered comparison of code-writing and
-tool-calling LLM agents over MCP* ([`paper/pdf/paper.pdf`](paper/pdf/paper.pdf)).
+tool-calling LLM agents over MCP* ([`paper/pdf/paper.pdf`](https://github.com/itsaibarr/mcp-costbench/blob/main/paper/pdf/paper.pdf)).
+
+Archived with the paper and the as-run code at [doi:10.5281/zenodo.25030803](https://doi.org/10.5281/zenodo.25030803).
+The per-request records are also a Hugging Face dataset:
+[itsaibarr/mcp-costbench](https://huggingface.co/datasets/itsaibarr/mcp-costbench).
 
 ## Result in one paragraph
 
@@ -18,7 +22,8 @@ Test 1 failed the success rule's bound, and Test 2 failed the do-nothing safety 
 
 ## Install
 
-Run from a clone (WorkBench and the request sets are read from the checkout). Python 3.12 and
+The library (arms, runner, budget, stats, report) installs from PyPI: `pip install mcp-costbench` (Python 3.12).
+Running WorkBench and reproducing the paper read WorkBench and the request sets from the checkout, so use a clone with
 [uv](https://docs.astral.sh/uv/):
 
 ```sh
@@ -56,8 +61,8 @@ expected pair is present and every launch ran the frozen code.
 ## Use it on your own tools
 
 A benchmark is one class: a system prompt, a "today", a fresh MCP server per request that logs tool calls and writes
-its end state, and a grader. [`examples/todo_benchmark.py`](examples/todo_benchmark.py) is a complete one in about
-100 lines; [`src/mcp_costbench/benchmarks/workbench/`](src/mcp_costbench/benchmarks/workbench/) is the paper's.
+its end state, and a grader. [`examples/todo_benchmark.py`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/todo_benchmark.py) is a complete one in about
+100 lines; [`src/mcp_costbench/benchmarks/workbench/`](https://github.com/itsaibarr/mcp-costbench/tree/main/src/mcp_costbench/benchmarks/workbench/) is the paper's.
 
 ```python
 from pathlib import Path
@@ -125,9 +130,9 @@ cases the paper's runs did not reach or handled by hand:
 uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest -q && uv run mcp-costbench repro
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+See [`CONTRIBUTING.md`](https://github.com/itsaibarr/mcp-costbench/blob/main/CONTRIBUTING.md).
 
 ## Licence and citation
 
-MIT ([`LICENSE`](LICENSE)). WorkBench in `vendor/workbench/` keeps its own MIT licence and copyright notice.
-To cite, see [`CITATION.cff`](CITATION.cff).
+MIT ([`LICENSE`](https://github.com/itsaibarr/mcp-costbench/blob/main/LICENSE)). WorkBench in `vendor/workbench/` keeps its own MIT licence and copyright notice.
+To cite, see [`CITATION.cff`](https://github.com/itsaibarr/mcp-costbench/blob/main/CITATION.cff).

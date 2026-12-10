@@ -9,6 +9,7 @@ license: MIT
 repository-code: "https://github.com/itsaibarr/mcp-costbench"
 date-released: "2026-12-09"
 version: "1.0.0"
+doi: 10.5281/zenodo.25030803
 keywords:
   - LLM agents
   - Model Context Protocol
@@ -23,3 +24,5 @@ preferred-citation:
     - given-names: Aibar
       family-names: Yerzhuman
   year: 2026
+  doi: 10.5281/zenodo.25030803
+  url: "https://doi.org/10.5281/zenodo.25030803"

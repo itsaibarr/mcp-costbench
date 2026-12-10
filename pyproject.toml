@@ -16,6 +16,12 @@ dependencies = [
     "tqdm==4.67.3",
 ]
 
+[project.urls]
+Homepage = "https://github.com/itsaibarr/mcp-costbench"
+Paper = "https://github.com/itsaibarr/mcp-costbench/blob/main/paper/pdf/paper.pdf"
+Archive = "https://doi.org/10.5281/zenodo.25030803"
+Dataset = "https://huggingface.co/datasets/itsaibarr/mcp-costbench"
+
 [project.scripts]
 mcp-costbench = "mcp_costbench.cli:main"
 
