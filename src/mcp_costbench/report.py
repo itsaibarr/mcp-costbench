@@ -89,7 +89,7 @@ def validity(
     """Reasons to withhold the verdict; empty when the run is complete, paired, used one model configuration, and
     every launch ran the frozen code with the planned arguments."""
     reasons = []
-    configs = {json.dumps(r["config"], sort_keys=True) for r in [*a.values(), *b.values()]}
+    configs = {json.dumps(r.get("config"), sort_keys=True) for r in [*a.values(), *b.values()]}
     if len(configs) > 1:
         reasons.append(f"mixed configuration: {len(configs)} different model configs across the records")
     for m in launches or []:
@@ -152,7 +152,7 @@ def arm_breakdown(records: Sequence[Record], prices: PriceTable) -> dict[str, fl
 
 def review_figures(a: Mapping[str, Record], ids: Sequence[str]) -> dict[str, Any]:
     """How often the program writer's review step ran, and what it cost."""
-    calls = [c for i in ids for c in a[i]["model_calls"] if c.get("kind") == "review"]
+    calls = [c for i in ids for c in a[i].get("model_calls", []) if c.get("kind") == "review"]
     reviewed = sum(bool(a[i].get("review")) for i in ids)
     usd = sum(a[i]["usd"] for i in ids)
     return {
@@ -333,7 +333,8 @@ def cache_sensitivity(
 
 
 def arm_profile(records: Sequence[Record]) -> dict[str, str]:
-    """What an arm's records say about how it ran, for the asymmetry table."""
+    """What an arm's records say about how it ran, for the asymmetry table: read from the fields this package's arms
+    write (`container_id`, `inner_calls`, `program`, `replayed`); "not recorded" when none is there."""
 
     def some(key: str) -> bool:
         return any(key in r for r in records)
@@ -345,11 +346,11 @@ def arm_profile(records: Sequence[Record]) -> dict[str, str]:
     elif some("program"):
         code = "the harness process, unsandboxed"
     else:
-        code = "none: the model calls tools directly"
+        code = "not recorded"
     return {
         "model-written code runs in": code,
-        "cost left out of usd": "code execution container time" if some("container_id") else "none",
-        "times": "not measured (replayed records)" if some("replayed") else "measured",
+        "cost left out of usd": "code execution container time" if some("container_id") else "not recorded",
+        "times": "not measured (replayed records)" if some("replayed") else "as recorded",
     }
 
 
@@ -372,20 +373,23 @@ def report_file(
     ids = sorted(set(a) & set(b))
     requests = requests_from([*a.values(), *b.values()])
     graded = all(k in records[0] for k in GRADED)
+    problems = validity(a, b)
+    warnings = []
     if graded:
-        out = compare(a, b, requests, withheld=validity(a, b))
+        out = compare(a, b, requests, withheld=problems)
     else:
         if len(ids) < 2:
             raise ValueError(f"{len(ids)} pairs; the comparison needs at least 2")
         out = describe(a, b, ids, {i: requests[i].template_id for i in ids})
+        warnings += [p for p in problems if not p.startswith("not confirmatory")]
     profiles = {"A": arm_profile(list(a.values())), "B": arm_profile(list(b.values()))}
-    warnings = []
-    models = {r["config"]["model"] for r in records if "config" in r}
-    if any(not m.startswith("claude-") for m in models):
+    models = {r.get("config", {}).get("model") for r in records}
+    if any(m is None or not m.startswith("claude-") for m in models):
         warnings.append(
-            "cache economics: these ratios use your price table's cache prices; providers price cache writes and"
-            " reads very differently (Anthropic: writes 1.25x, reads 0.1x the input price), so check the cache"
-            " sensitivity table before reading a cost ratio across providers"
+            "cache economics: the cost ratios are the recorded usd; how much caching saves differs a lot between"
+            " providers (Anthropic bills cache writes at 1.25x and reads at 0.1x the input price), so read the"
+            " cache-sensitivity table, which needs each record's config.model and, for a model not built in,"
+            " --prices"
         )
     if profiles["A"]["times"] != profiles["B"]["times"]:
         warnings.append("time: one arm's records are replayed, so time ratios do not compare the two designs")

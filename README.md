@@ -95,18 +95,25 @@ harness or provider. No WorkBench, no API key:
 uvx mcp-costbench report records.jsonl --baseline B0   # the arm under test defaults to the only other arm
 ```
 
-Each record needs `id`, `arm`, `status`, `usd`, `wall_s`, `model_calls` and the four token counts (`input_tokens`,
-`output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`); a record that lacks one, or has the wrong
-type, is refused with its line number. Optional fields: `template_id` (the bootstrap cluster; without it each request
-is its own cluster), `action_required` (default true), `setup_s`, `config.model` (for the cache table), and the
-grading fields `success`, `correct` and `n_writes`. Records without grading fields get cost and time ratios and no
-verdict. A file's verdict is always descriptive: a file cannot show the run was complete or ran frozen code.
+Each record needs `id`, `arm`, `status`, `usd`, `wall_s` and the four token counts in Anthropic's sense:
+`input_tokens` (prompt tokens not read from or written to the cache), `cache_creation_input_tokens`,
+`cache_read_input_tokens` and `output_tokens`. (Some providers report a prompt total that includes cached tokens;
+subtract them first, or the cache table counts them twice.) A record that lacks a field, has the wrong type, or repeats
+a request and arm already in the file is refused with its line number.
 
-Besides the comparison, the output has a cache-sensitivity table (the cost ratio at list prices, with caching off, and
-with a cache that never hits), an arm-asymmetry table (where each arm's code ran, cost left out of `usd`, whether times
-were measured), and warnings, for example when the model is not Anthropic's, whose cache prices the ratios assume.
-[`examples/workbench/records.jsonl`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/workbench/records.jsonl)
-is the paper's Test 2 in this format; its report gives the paper's numbers.
+Optional fields: `template_id` (the bootstrap cluster; without it each request is its own cluster), `action_required`
+(default true), `setup_s`, `config.model` (for the cache table), `model_calls`, and the grading fields `success`,
+`correct` and `n_writes`. Records without grading fields get cost and time ratios and no verdict. A file's verdict is
+always descriptive: a file cannot show the run was complete or ran frozen code.
+
+Besides the comparison, the output has a cache-sensitivity table (the cost ratio as recorded, at list prices, with
+caching off, and with a cache that never hits), an arm-asymmetry table (where each arm's code ran, cost left out of
+`usd`, whether times were measured; "not recorded" when the records do not say), and warnings, for example when the
+model is not Anthropic's. The released records are files of this kind; the report on Test 2 gives the paper's numbers:
+
+```sh
+uvx mcp-costbench report paper/data/test2.jsonl.gz   # in a clone, or download it from the dataset
+```
 
 ## Use it on your own tools
 
@@ -154,7 +161,7 @@ no real credentials, or behind a real sandbox.
 | `src/mcp_costbench/benchmarks/workbench/` | WorkBench adapter: MCP server, sandbox, grading |
 | `benchmarks/workbench/splits/` | The request sets (generated with WorkBench's own generator, seed 20261206) |
 | `paper/` | Paper (Markdown and PDF, with its build), released records, schema, the values `repro` checks |
-| `examples/workbench/` | The paper's Test 2 as a records file (`records.jsonl`); the Monty check for CodeMode |
+| `examples/workbench/` | The Monty check for CodeMode on WorkBench (`monty-check.md`) |
 | `tests/` | Golden equivalence with the as-run code, runner, the added arms, stats, the example |
 | `vendor/workbench/` | WorkBench, vendored unchanged (MIT, see its `LICENSE`) |
 

@@ -174,11 +174,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    if args.run.is_file():
+    if args.run.is_file() or args.run.suffix in (".jsonl", ".gz"):
         try:
             prices = PriceTable.from_file(args.prices) if args.prices else PriceTable()
             print(json.dumps(report_file(read_records(args.run), args.baseline, args.test, prices), indent=1))
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             print(f"cannot report: {e}", file=sys.stderr)
             return 2
         return 0

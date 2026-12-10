@@ -27,10 +27,17 @@ REQUIRED: dict[str, type | tuple[type, ...]] = {
     "status": str,
     "usd": (int, float),
     "wall_s": (int, float),
-    "model_calls": list,
     **dict.fromkeys(USAGE_KEYS, int),
 }
-"""Fields every record in a records file must have, with their types; the rest of the schema is optional."""
+"""Fields every record in a records file must have, with their types."""
+OPTIONAL: dict[str, type | tuple[type, ...]] = {
+    "template_id": str,
+    "action_required": bool,
+    "setup_s": (int, float),
+    "config": dict,
+    "model_calls": list,
+}
+"""Optional fields the report reads, type-checked when present."""
 GRADED = {"success": bool, "correct": bool, "n_writes": int}
 """Grading fields. A file is graded when every record has all three; a file where only some records do is refused."""
 
@@ -84,7 +91,8 @@ def read_records(path: Path) -> list[Record]:
     Raises ValueError naming the line and the problem."""
     with gzip.open(path, "rt") if path.suffix == ".gz" else path.open() as f:
         lines = [(n, x) for n, x in enumerate(f, 1) if x.strip()]
-    records = []
+    records: list[Record] = []
+    seen: dict[tuple[str, str], int] = {}
     for n, line in lines:
         try:
             rec = json.loads(line)
@@ -94,11 +102,17 @@ def read_records(path: Path) -> list[Record]:
             raise ValueError(f"{path}:{n}: a record must be a JSON object")
         problems = [f"missing {k!r}" for k in REQUIRED if k not in rec] + [
             f"{k!r} must be {_names(t)}, got {type(rec[k]).__name__}"
-            for k, t in (REQUIRED | GRADED).items()
+            for k, t in (REQUIRED | OPTIONAL | GRADED).items()
             if k in rec and (not isinstance(rec[k], t) or (t is not bool and isinstance(rec[k], bool)))
         ]
+        if isinstance(rec.get("model_calls"), list) and not all(isinstance(c, dict) for c in rec["model_calls"]):
+            problems.append("'model_calls' must be a list of objects")
         if problems:
             raise ValueError(f"{path}:{n}: record {rec.get('id', '?')}: " + "; ".join(problems))
+        key = (rec["id"], rec["arm"])
+        if key in seen:
+            raise ValueError(f"{path}:{n}: request {key[0]} of arm {key[1]} already appears on line {seen[key]}")
+        seen[key] = n
         records.append(rec)
     graded = [all(k in r for k in GRADED) for r in records]
     if any(graded) and not all(graded):

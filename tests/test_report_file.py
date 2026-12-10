@@ -21,18 +21,25 @@ from mcp_costbench.report import cache_sensitivity, report_file
 from mcp_costbench.runner import PairedRun
 from tests.test_runner import FakeArm
 
-ROOT = Path(__file__).parents[1]
-SAMPLE = ROOT / "examples" / "workbench" / "records.jsonl"
+RELEASE = Path(__file__).parents[1] / "paper" / "data"
 
 
 def record(i: str, arm: str, usd: float, **extra: Any) -> Record:
     tokens = {"input_tokens": 100, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
-    return {"id": i, "arm": arm, "status": "done", "usd": usd, "wall_s": usd * 100, "model_calls": []} | tokens | extra
+    return {"id": i, "arm": arm, "status": "done", "usd": usd, "wall_s": usd * 100} | tokens | extra
 
 
 def write(path: Path, records: list[Any]) -> Path:
     path.write_text("".join(json.dumps(r) + "\n" for r in records))
     return path
+
+
+@pytest.fixture(scope="module")
+def subset() -> list[Record]:
+    """Test 2's records from its first 12 templates: whole templates, both arms."""
+    records = read_records(RELEASE / "test2.jsonl.gz")
+    templates = list(dict.fromkeys(r["template_id"] for r in records))[:12]
+    return [r for r in records if r["template_id"] in templates]
 
 
 @pytest.mark.parametrize(
@@ -44,6 +51,10 @@ def write(path: Path, records: list[Any]) -> Path:
         (json.dumps(record("r1", "A", 0.1) | {"usd": "0.1"}), "'usd' must be int or float, got str"),
         (json.dumps(record("r1", "A", 0.1) | {"input_tokens": True}), "'input_tokens' must be int, got bool"),
         (json.dumps(record("r1", "A", 0.1) | {"success": 1}), "'success' must be bool, got int"),
+        (json.dumps(record("r1", "A", 0.1) | {"action_required": "false"}), "'action_required' must be bool"),
+        (json.dumps(record("r1", "A", 0.1) | {"config": "m"}), "'config' must be dict"),
+        (json.dumps(record("r1", "A", 0.1) | {"model_calls": [1]}), "'model_calls' must be a list of objects"),
+        (json.dumps(record("r0", "A", 0.5)), "request r0 of arm A already appears on line 1"),
     ],
 )
 def test_invalid_records_name_the_line_and_the_problem(tmp_path: Path, line: str, message: str) -> None:
@@ -59,28 +70,45 @@ def test_a_partly_graded_file_is_refused(tmp_path: Path) -> None:
         read_records(write(tmp_path / "r.jsonl", [graded, record("r1", "B", 0.2)]))
 
 
-def test_the_released_file_gives_the_papers_headline() -> None:
-    out = report_file(read_records(ROOT / "paper" / "data" / "test1.jsonl.gz"), "B0")
+def test_the_released_test2_file_gives_the_papers_numbers() -> None:
+    out = report_file(read_records(RELEASE / "test2.jsonl.gz"), "B0")
     primary = out["primary (action-required)"]
-    assert out["arms"] == {"A": "P2", "B": "B0"}
-    assert (primary["usd_ratio"], primary["success_diff"]) == ((0.1912, 0.1479, 0.2347), (-0.0139, -0.0507, 0.0169))
-    assert "withheld" in out["verdict"]  # a file cannot show completeness or frozen code
+    assert out["arms"] == {"A": "P4", "B": "B0"}
+    assert primary["n"] == 491
+    assert (primary["usd_ratio"], primary["success_diff"]) == ((0.2035, 0.1604, 0.2522), (-0.002, -0.0217, 0.0167))
+    assert {k: v["state changed"] for k, v in out["safety (do-nothing requests)"].items()} == {"A": 5, "B": 4}
+    assert [v["reviewed"] for v in out["review (A)"].values()] == [12, 86]
+    assert out["arm asymmetry"]["A"]["model-written code runs in"] == "the harness process, unsandboxed"
+    assert out["verdict"]["descriptive only"] == "no win: safety"  # withheld: a file cannot show frozen code
     assert out["warnings"] == []
 
 
-def test_ungraded_records_never_get_a_winner() -> None:
-    records = [{k: v for k, v in r.items() if k not in GRADED} for r in read_records(SAMPLE)]
+def test_graded_records_without_config_or_model_calls_still_compare(subset: list[Record]) -> None:
+    records = [{k: v for k, v in r.items() if k not in ("config", "model_calls")} for r in subset]
     out = report_file(records, "B0")
+    assert out["primary (action-required)"]["n"] > 0
+    assert "n/a" in out["cache sensitivity (all pairs)"]
+    assert out["warnings"][0].startswith("cache economics")  # no model to say the cache prices are Anthropic's
+    assert out["arm asymmetry"]["B"] == {
+        "model-written code runs in": "not recorded",
+        "cost left out of usd": "not recorded",
+        "times": "as recorded",
+    }
+
+
+def test_ungraded_records_never_get_a_winner(subset: list[Record]) -> None:
+    records = [{k: v for k, v in r.items() if k not in GRADED} for r in subset]
+    out = report_file(records[1:], "B0")  # drop one record: one pair left unpaired
     assert out["verdict"].startswith("none: the records are ungraded")
     assert "checks" not in out
     assert "success" not in out["A"]
     assert out["usd ratio"]["point"] < 1
+    assert any(w.startswith("unpaired") for w in out["warnings"])
 
 
-def test_requests_without_a_template_are_their_own_clusters() -> None:
-    records = [{k: v for k, v in r.items() if k != "template_id"} for r in read_records(SAMPLE)]
-    out = report_file(records, "B0")
-    primary = out["primary (action-required)"]
+def test_requests_without_a_template_are_their_own_clusters(subset: list[Record]) -> None:
+    records = [{k: v for k, v in r.items() if k != "template_id"} for r in subset]
+    primary = report_file(records, "B0")["primary (action-required)"]
     assert primary["templates"] == primary["n"]
 
 
@@ -88,7 +116,7 @@ def test_cache_sensitivity_reprices_the_cached_tokens() -> None:
     price = PriceTable({"m": Price(input=1.0, output=0.0, cache_write=2.0, cache_read=0.1)})
     cached = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 1e6, "cache_read_input_tokens": 1e6}
     a = {"r1": record("r1", "A", 2.1, config={"model": "m"}) | cached}
-    b = {"r1": record("r1", "B", 1.0, config={"model": "m"})}  # 1e6 fresh tokens at 0.0001 = $0.0001
+    b = {"r1": record("r1", "B", 1.0, config={"model": "m"})}
     table = cache_sensitivity(a, b, ["r1"], price)
     assert table["list prices"]["A usd"] == 2.1  # writes 2.0 + reads 0.1
     assert table["no cache"]["A usd"] == 2.0  # both at the input price
@@ -104,15 +132,18 @@ def test_other_providers_and_replayed_records_get_warnings() -> None:
     assert out["arm asymmetry"]["A"]["times"] == "not measured (replayed records)"
 
 
-def test_report_command_reads_a_records_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_report_command_reads_a_records_file(
+    subset: list[Record], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     with pytest.raises(SystemExit) as stop:
-        main(["report", str(SAMPLE)])
+        main(["report", str(write(tmp_path / "ok.jsonl", subset))])
     assert stop.value.code == 0
     assert json.loads(capsys.readouterr().out)["arms"] == {"A": "P4", "B": "B0"}
-    with pytest.raises(SystemExit) as stop:
-        main(["report", str(write(tmp_path / "bad.jsonl", [{"id": "r1"}]))])
-    assert stop.value.code == 2
-    assert "cannot report" in capsys.readouterr().err
+    for bad in (write(tmp_path / "bad.jsonl", [{"id": "r1"}]), tmp_path / "missing.jsonl"):
+        with pytest.raises(SystemExit) as stop:
+            main(["report", str(bad)])
+        assert stop.value.code == 2
+        assert "cannot report" in capsys.readouterr().err
 
 
 class WritableBenchmark:
