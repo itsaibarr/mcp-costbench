@@ -13,7 +13,7 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import FastMCPTransport
 
-from mcp_costbench.arms.codemode import CodeModeArm
+from mcp_costbench.arms.codemode import CodeModeArm, _LoggedClient
 from mcp_costbench.arms.program import ProgramArm
 from mcp_costbench.arms.ptc import CODE_EXECUTION, PtcArm
 from mcp_costbench.arms.replay import ReplayArm, release_rows
@@ -47,7 +47,7 @@ def test_replay_rebuilds_the_released_grades(name: str, arm: str, workbench: Wor
         assert rec["tool_calls"] == [
             c | {"s": c2["s"]} for c, c2 in zip(rows[i]["tool_calls"], rec["tool_calls"], strict=False)
         ]
-        assert (rec["replayed"], rec["recorded_wall_s"]) == (True, rows[i]["wall_s"])
+        assert (rec["replayed"], rec["recorded_wall_s"], rec["replay_mismatches"]) == (True, rows[i]["wall_s"], 0)
 
 
 def test_replay_refuses_loop_rows_which_lack_arguments() -> None:
@@ -127,6 +127,18 @@ def test_ptc_direct_calls_count_as_model_turns() -> None:
     assert [c["caller"] for c in rec["tool_calls"]] == ["direct", "direct"]
 
 
+def test_ptc_new_code_in_a_resumed_call_counts_as_a_model_turn() -> None:
+    new_code = [
+        {"type": "server_tool_use", "id": "srvtoolu_1", "name": "code_execution", "input": {"code": "..."}},
+        {"type": "tool_use", "name": "add", "input": {"a": 1, "b": 2}, "caller": CODE_CALLER},
+    ]
+    llm = ScriptedModel([{"blocks": new_code, "container": CONTAINER}])  # every reply starts more code
+    rec = run_arm(PtcArm(dataclasses.replace(PAPER_MODEL, max_turns=2), llm, "system"))
+    assert rec["status"] == "cap_turns"
+    assert [c["kind"] for c in rec["model_calls"]] == ["turn", "resume", "resume"]
+    assert len(rec["tool_calls"]) == 2  # the third call's code is not served
+
+
 def test_ptc_refuses_sequential_tool_calls() -> None:
     with pytest.raises(ValueError, match="disable_parallel_tool_use"):
         PtcArm(dataclasses.replace(PAPER_MODEL, parallel_tools=False), ScriptedModel([]), "system")
@@ -204,3 +216,28 @@ def test_replay_command_writes_graded_records(tmp_path: Path) -> None:
         main(["replay", "--out", str(tmp_path), "--records", records, "--arm", "P2", "--limit", "3"])
     assert stop.value.code == 0
     assert len(load_records(tmp_path / "p2")) == 3
+
+
+def test_codemode_logs_a_backend_call_that_raises() -> None:
+    class Broken:
+        async def call_tool_mcp(self, name: str, arguments: dict[str, Any]) -> Any:
+            raise ConnectionError("server gone")
+
+    rec: Record = {}
+    with pytest.raises(ConnectionError):
+        asyncio.run(_LoggedClient(Broken(), rec).call_tool_mcp("add", {"a": 1}))  # type: ignore[arg-type]
+    assert [(c["name"], c["is_error"]) for c in rec["inner_calls"]] == [("add", True)]
+
+
+def test_no_review_applies_only_to_program_writers(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stop:
+        main(["run", "--out", "unused", "--program", "ptc", "--no-review", "--budget-usd", "1"])
+    assert stop.value.code == 2
+    assert "--no-review" in capsys.readouterr().err
+
+
+def test_replay_command_refuses_rows_it_cannot_replay(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stop:
+        main(["replay", "--out", str(tmp_path), "--records", str(RELEASE / "test1.jsonl.gz"), "--arm", "B0"])
+    assert stop.value.code == 2
+    assert "cannot replay" in capsys.readouterr().err

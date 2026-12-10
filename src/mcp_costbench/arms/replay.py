@@ -1,7 +1,8 @@
 """Replay of released program-writer records: compare a new design with the paper's program writer at no model cost.
 
 Each request's recorded tool calls run again, in order, on a fresh server, so the end state is rebuilt and graded
-live; the recorded model calls (tokens and cost) are copied. Time is not replayed: the record's `wall_s` is the
+live; the recorded model calls (tokens and cost) are copied. `replay_mismatches` counts calls whose error flag differs
+from the recording. Time is not replayed: the record's `wall_s` is the
 replay's own, and the recorded times are kept as `recorded_wall_s` and `recorded_setup_s`.
 """
 
@@ -54,11 +55,13 @@ class ReplayArm:
         row = self.rows.get(rec["id"])
         if row is None:
             raise KeyError(f"no recorded row for request {rec['id']}")
+        rec["replay_mismatches"] = 0
         for call in row["tool_calls"]:
             t0 = time.perf_counter()
             result = await client.call_tool(call["name"], call["args"], raise_on_error=False)
             s = round(time.perf_counter() - t0, 4)
             rec["tool_calls"].append({"name": call["name"], "args": call["args"], "is_error": result.is_error, "s": s})
+            rec["replay_mismatches"] += result.is_error != call["is_error"]
         rec["model_calls"] = [dict(c) for c in row["model_calls"]]
         rec |= {k: row[k] for k in COPIED if k in row}
         rec |= {"replayed": True, "recorded_wall_s": row["wall_s"], "recorded_setup_s": row["setup_s"]}

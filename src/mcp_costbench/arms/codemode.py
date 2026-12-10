@@ -49,11 +49,14 @@ class _LoggedClient:
         return await self.client.list_tools()
 
     async def call_tool_mcp(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
-        t0 = time.perf_counter()
-        result = await self.client.call_tool_mcp(name, arguments)
-        call = {"name": name, "args": arguments, "is_error": result.is_error, "s": round(time.perf_counter() - t0, 4)}
-        self.rec.setdefault("inner_calls", []).append(call)
-        return result
+        t0, is_error = time.perf_counter(), True
+        try:
+            result = await self.client.call_tool_mcp(name, arguments)
+            is_error = result.is_error
+            return result
+        finally:  # a call that raises (transport error) is logged too, as an error
+            call = {"name": name, "args": arguments, "is_error": is_error, "s": round(time.perf_counter() - t0, 4)}
+            self.rec.setdefault("inner_calls", []).append(call)
 
 
 class CodeModeArm:

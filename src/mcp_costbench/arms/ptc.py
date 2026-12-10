@@ -36,8 +36,9 @@ def code_execution_requests(resp: Any) -> int:
 
 
 class PtcArm:
-    """`cfg.max_turns` caps model turns; requests that only resume paused code (after programmatic tool results or a
-    `pause_turn`) are counted apart, as `kind` "resume", and capped only by the request's wall time."""
+    """`cfg.max_turns` caps model turns: calls made after direct tool results, and resumed calls in which the model
+    starts new code. Calls that resume paused code (after programmatic tool results or a `pause_turn`) are recorded
+    as `kind` "resume"."""
 
     def __init__(
         self,
@@ -87,6 +88,11 @@ class PtcArm:
             if resp.container:
                 container = rec["container_id"] = resp.container.id
             messages.append({"role": "assistant", "content": resp.content})
+            if kind == "resume" and any(b.type == "server_tool_use" for b in resp.content):  # new code: a turn
+                if turns == self.cfg.max_turns:
+                    rec["status"] = "cap_turns"
+                    return
+                turns += 1
             if resp.stop_reason == "max_tokens":
                 rec["status"] = "cap_max_tokens"
                 return

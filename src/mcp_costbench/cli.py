@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> None:
     rep = sub.add_parser("report", help="pre-registered comparison of a finished run")
     rep.add_argument("run", type=Path)
     rep.add_argument("--program", choices=list(PROGRAMS), default="p4")
+    rep.add_argument("--no-review", action="store_true", help="confirmatory: the run was launched with --no-review")
     rep.add_argument("--stream", help="confirmatory: the run's stream; checks every expected pair is present")
     rep.add_argument("--pair-every", type=int, default=4)
     rep.add_argument("--pair-offset", type=int, default=0)
@@ -104,6 +105,8 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--splits", type=Path, default=DEFAULT_SPLITS, help="request sets (default: %(default)s)")
 
     args = parser.parse_args(argv)
+    if args.command == "run" and args.no_review and args.program not in LOCAL_EXEC:
+        parser.error("--no-review applies only to p2 and p4")
     if args.command == "run" and args.program in LOCAL_EXEC and not args.unsafe_local:
         parser.error(
             f"--program {args.program} runs model-written Python in this process, unsandboxed: anything the model"
@@ -175,7 +178,9 @@ def cmd_report(args: argparse.Namespace) -> int:
     if args.stream:  # confirmatory: the planned sample and launch arguments
         stream = workbench.stream(args.stream)
         expected = {r.id for k, r in enumerate(stream, 1) if k % args.pair_every == args.pair_offset}
-        planned = {k: getattr(args, k) for k in ("stream", "pair_every", "pair_offset", "program", "model")}
+        planned = {
+            k: getattr(args, k) for k in ("stream", "pair_every", "pair_offset", "program", "no_review", "model")
+        }
         paths = {k: getattr(args, k) for k in ("workbench", "splits", "prices")}
         planned |= {k: launch_value(v) for k, v in paths.items()} | {"limit": None}
     requests = {r.id: r for f in workbench.splits_dir.glob("*.jsonl") for r in workbench.requests(f.stem)}
@@ -206,16 +211,23 @@ def cmd_repro(args: argparse.Namespace) -> int:
 def cmd_replay(args: argparse.Namespace) -> int:
     rows = release_rows(args.records, args.arm)
     rows = dict(list(rows.items())[: args.limit])
-    if not rows:
-        print(f"no {args.arm} rows in {args.records}", file=sys.stderr)
-        return 2
-    workbench, arm = WorkBench(args.workbench, args.splits), ReplayArm(rows, label=args.arm)
+    workbench = WorkBench(args.workbench, args.splits)
     requests = {r.id: r for f in workbench.splits_dir.glob("*.jsonl") for r in workbench.requests(f.stem)}
+    missing = sorted(set(rows) - set(requests))
+    try:
+        if not rows:
+            raise ValueError(f"no {args.arm} rows in {args.records}")
+        if missing:
+            raise ValueError(f"{len(missing)} requests are not in {workbench.splits_dir}, e.g. {missing[0]}")
+        arm = ReplayArm(rows, label=args.arm)
+    except ValueError as e:
+        print(f"cannot replay: {e}", file=sys.stderr)
+        return 2
     folder = args.out / args.arm.lower()
     changed = 0
     for i, row in rows.items():
         rec = asyncio.run(run_request(requests[i], arm, workbench, folder))
         write_json(folder / f"{i}.json", rec)
-        changed += rec["success"] != row["success"]
-    print(f"{len(rows)} records in {folder}; {changed} graded differently from the release")
+        changed += rec["success"] != row["success"] or rec["replay_mismatches"] > 0
+    print(f"{len(rows)} records in {folder}; {changed} differ from the release (grade or a tool call's error flag)")
     return 1 if changed else 0

@@ -43,8 +43,10 @@ uv run mcp-costbench repro      # rebuilds 191 printed values from paper/data/ a
 ```
 
 `replay` goes one step further: it runs every tool call of a released program-writer record again on a fresh WorkBench
-server and grades the end state, so a new design can be compared with the paper's program writer without paying for
-it again. Model calls (tokens and cost) are copied from the release; times are not replayed.
+server and grades the end state, so the paper's program writer is available as live-graded records at no model cost.
+Model calls (tokens and cost) are copied from the release. Times are not replayed: a replayed record's `wall_s` has no
+model latency, so compare success and cost with it, not time (the original times are kept as `recorded_wall_s`).
+`report` compares the two arms of one run and does not take replayed records.
 
 ```sh
 uv run mcp-costbench replay --out runs/replay --records paper/data/test2.jsonl.gz --arm P4   # about 15 minutes
