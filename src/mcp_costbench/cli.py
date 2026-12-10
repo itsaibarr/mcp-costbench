@@ -1,8 +1,9 @@
 """mcp-costbench: compare agent designs on the same MCP tools for cost, speed and success.
 
-run     a paired run of the tool-calling loop against a program writer on WorkBench (spends API credit)
+run     a paired run of the tool-calling loop against another design on WorkBench (spends API credit)
 report  the pre-registered comparison of a finished run
 repro   rebuild the paper's tables from the released records and diff them against the printed values
+replay  rebuild a released program writer's records on fresh servers, at no model cost
 """
 
 from __future__ import annotations
@@ -14,26 +15,35 @@ import json
 import sys
 from pathlib import Path
 
+from mcp_costbench.arms.codemode import CodeModeArm
 from mcp_costbench.arms.loop import LoopArm
 from mcp_costbench.arms.program import ProgramArm
+from mcp_costbench.arms.ptc import PtcArm
+from mcp_costbench.arms.replay import ReplayArm, release_rows
 from mcp_costbench.benchmarks.workbench import DEFAULT_SPLITS, TEST1_PROGRAM, WorkBench
 from mcp_costbench.benchmarks.workbench.vendor import DEFAULT_ROOT
 from mcp_costbench.budget import Budget
-from mcp_costbench.config import PAPER_MODEL, TEST2_PROGRAM, ProgramConfig
-from mcp_costbench.llm import anthropic_client
+from mcp_costbench.config import PAPER_MODEL, TEST2_PROGRAM, ModelConfig, ProgramConfig
+from mcp_costbench.llm import ModelClient, anthropic_client
 from mcp_costbench.pricing import PriceTable
 from mcp_costbench.provenance import REPO_ROOT, load_launches
-from mcp_costbench.records import load_records
+from mcp_costbench.records import load_records, write_json
 from mcp_costbench.report import compare, validity
 from mcp_costbench.repro import compute, differences
-from mcp_costbench.runner import PairedRun
+from mcp_costbench.runner import Arm, PairedRun, run_request
 
 LOOP = "B0"
 """The loop arm's label (its run folder is the label lowercased)."""
 PROGRAMS = {
-    "p2": "Test 1: fixed WorkBench rules, no shape memory, no review",
-    "p4": "Test 2: generic rules, shapes, review",
+    "p2": "the paper's Test 1 program writer: fixed WorkBench rules, no shape memory, no review",
+    "p4": "the paper's Test 2 program writer: generic rules, shapes, review",
+    "ptc": "Anthropic programmatic tool calling (code runs in Anthropic's container)",
+    "codemode": "FastMCP CodeMode, search and get_schema before execute (needs the codemode extra)",
+    "codemode-inline": "FastMCP CodeMode, execute alone with every schema inline (needs the codemode extra)",
 }
+"""Designs paired with the loop arm; each one's label is its key uppercased, its run folder the key."""
+LOCAL_EXEC = ("p2", "p4")
+"""Designs that run model-written code in this process, without a sandbox."""
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -45,8 +55,14 @@ def main(argv: list[str] | None = None) -> None:
     run = sub.add_parser("run", help="paired run on WorkBench (spends API credit)")
     run.add_argument("--out", type=Path, required=True, help="run folder (records, call logs, resume state)")
     run.add_argument(
-        "--program", choices=sorted(PROGRAMS), default="p4", help="; ".join(f"{k}: {v}" for k, v in PROGRAMS.items())
+        "--program", choices=list(PROGRAMS), default="p4", help="; ".join(f"{k}: {v}" for k, v in PROGRAMS.items())
     )
+    run.add_argument(
+        "--unsafe-local",
+        action="store_true",
+        help="required for p2 and p4, which exec model-written code in this process with your permissions",
+    )
+    run.add_argument("--no-review", action="store_true", help="p2 and p4: no review look after a program with no write")
     run.add_argument("--stream", default="test", help="comma-separated splits, in the paper's stream order")
     run.add_argument("--pair-every", type=int, default=4)
     run.add_argument("--pair-offset", type=int, default=0, help="the paper: 0 for Test 1, 2 for Test 2")
@@ -64,7 +80,8 @@ def main(argv: list[str] | None = None) -> None:
 
     rep = sub.add_parser("report", help="pre-registered comparison of a finished run")
     rep.add_argument("run", type=Path)
-    rep.add_argument("--program", choices=sorted(PROGRAMS), default="p4")
+    rep.add_argument("--program", choices=list(PROGRAMS), default="p4")
+    rep.add_argument("--no-review", action="store_true", help="confirmatory: the run was launched with --no-review")
     rep.add_argument("--stream", help="confirmatory: the run's stream; checks every expected pair is present")
     rep.add_argument("--pair-every", type=int, default=4)
     rep.add_argument("--pair-offset", type=int, default=0)
@@ -77,16 +94,46 @@ def main(argv: list[str] | None = None) -> None:
     rp.add_argument("--expected", type=Path, default=Path("paper/expected.json"))
     rp.add_argument("--dump", action="store_true", help="print every computed value as JSON instead")
 
-    for p in (run, rep):
+    rpl = sub.add_parser("replay", help="rebuild a released program writer's records on fresh servers ($0)")
+    rpl.add_argument("--out", type=Path, required=True, help="records go to <out>/<arm lowercased>/<request id>.json")
+    rpl.add_argument("--records", type=Path, default=Path("paper/data/test2.jsonl.gz"), help="default: %(default)s")
+    rpl.add_argument("--arm", default="P4", help="P2 (in test1) or P4 (in test2); default: %(default)s")
+    rpl.add_argument("--limit", type=int, help="only the first N rows")
+
+    for p in (run, rep, rpl):
         p.add_argument("--workbench", type=Path, default=DEFAULT_ROOT, help="WorkBench checkout (default: %(default)s)")
         p.add_argument("--splits", type=Path, default=DEFAULT_SPLITS, help="request sets (default: %(default)s)")
 
     args = parser.parse_args(argv)
-    sys.exit({"run": cmd_run, "report": cmd_report, "repro": cmd_repro}[args.command](args))
+    if args.command == "run" and args.no_review and args.program not in LOCAL_EXEC:
+        parser.error("--no-review applies only to p2 and p4")
+    if args.command == "run" and args.program in LOCAL_EXEC and not args.unsafe_local:
+        parser.error(
+            f"--program {args.program} runs model-written Python in this process, unsandboxed: anything the model"
+            " writes can read or change your files. Add --unsafe-local to accept that, or use ptc or codemode."
+        )
+    commands = {"run": cmd_run, "report": cmd_report, "repro": cmd_repro, "replay": cmd_replay}
+    sys.exit(commands[args.command](args))
 
 
-def program_config(name: str) -> ProgramConfig:
-    return TEST1_PROGRAM if name == "p2" else TEST2_PROGRAM
+def program_config(name: str, review: bool = True) -> ProgramConfig:
+    program = TEST1_PROGRAM if name == "p2" else TEST2_PROGRAM
+    return program if review else dataclasses.replace(program, review=False)
+
+
+def paired_arm(
+    args: argparse.Namespace, cfg: ModelConfig, llm: ModelClient, workbench: WorkBench, prices: PriceTable
+) -> Arm:
+    label = args.program.upper()
+    if args.program == "ptc":
+        return PtcArm(cfg, llm, workbench.system_prompt, prices=prices, label=label)
+    if args.program.startswith("codemode"):
+        inline = args.program == "codemode-inline"
+        return CodeModeArm(cfg, llm, workbench.system_prompt, inline=inline, prices=prices, label=label)
+    program = program_config(args.program, review=not args.no_review)
+    return ProgramArm(
+        cfg, llm, workbench.system_prompt, program=program, today=workbench.today, prices=prices, label=label
+    )
 
 
 def launch_value(v: object) -> object:
@@ -109,18 +156,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     cfg = dataclasses.replace(PAPER_MODEL, model=args.model)
     prices = PriceTable.from_file(args.prices) if args.prices else PriceTable()
     loop = LoopArm(cfg, llm, workbench.system_prompt, prices=prices, label=LOOP)
-    program = ProgramArm(
-        cfg,
-        llm,
-        workbench.system_prompt,
-        program=program_config(args.program),
-        today=workbench.today,
-        prices=prices,
-        label=args.program.upper(),
-    )
     paired = PairedRun(
         workbench,
-        (loop, program),
+        (loop, paired_arm(args, cfg, llm, workbench, prices)),
         args.out,
         pair_every=args.pair_every,
         pair_offset=args.pair_offset,
@@ -140,7 +178,9 @@ def cmd_report(args: argparse.Namespace) -> int:
     if args.stream:  # confirmatory: the planned sample and launch arguments
         stream = workbench.stream(args.stream)
         expected = {r.id for k, r in enumerate(stream, 1) if k % args.pair_every == args.pair_offset}
-        planned = {k: getattr(args, k) for k in ("stream", "pair_every", "pair_offset", "program", "model")}
+        planned = {
+            k: getattr(args, k) for k in ("stream", "pair_every", "pair_offset", "program", "no_review", "model")
+        }
         paths = {k: getattr(args, k) for k in ("workbench", "splits", "prices")}
         planned |= {k: launch_value(v) for k, v in paths.items()} | {"limit": None}
     requests = {r.id: r for f in workbench.splits_dir.glob("*.jsonl") for r in workbench.requests(f.stem)}
@@ -166,3 +206,31 @@ def cmd_repro(args: argparse.Namespace) -> int:
     diffs = differences(got, json.loads(args.expected.read_text()))
     print("\n".join([*diffs, f"{len(diffs)} differences"]))
     return 1 if diffs else 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    rows = release_rows(args.records, args.arm)
+    rows = dict(list(rows.items())[: args.limit])
+    workbench = WorkBench(args.workbench, args.splits)
+    requests = {r.id: r for f in workbench.splits_dir.glob("*.jsonl") for r in workbench.requests(f.stem)}
+    missing = sorted(set(rows) - set(requests))
+    try:
+        if not rows:
+            raise ValueError(f"no {args.arm} rows in {args.records}")
+        if missing:
+            raise ValueError(f"{len(missing)} requests are not in {workbench.splits_dir}, e.g. {missing[0]}")
+        arm = ReplayArm(rows, label=args.arm)
+    except ValueError as e:
+        print(f"cannot replay: {e}", file=sys.stderr)
+        return 2
+    folder = args.out / args.arm.lower()
+    changed = 0
+    for i, row in rows.items():
+        rec = asyncio.run(run_request(requests[i], arm, workbench, folder))
+        write_json(folder / f"{i}.json", rec)
+        # a server that failed to start leaves no replay_mismatches; its status then differs from the release
+        changed += (
+            rec["status"] != row["status"] or rec["success"] != row["success"] or rec.get("replay_mismatches", 0) > 0
+        )
+    print(f"{len(rows)} records in {folder}; {changed} differ from the release (status, grade or a call's error flag)")
+    return 1 if changed else 0

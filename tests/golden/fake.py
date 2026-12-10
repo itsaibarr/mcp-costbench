@@ -28,7 +28,8 @@ def strip_timings(obj: Any) -> Any:
 
 
 class ScriptedModel:
-    """replies: [{"blocks": [...], "stop_reason": str | None, "usage": {...}}], used in order."""
+    """replies: [{"blocks": [...], "stop_reason": str | None, "usage": {...}, "container": {...}}], used in order;
+    `usage` and `container` are optional."""
 
     def __init__(self, replies: list[dict]):
         self.replies, self.requests, self._n = replies, [], 0
@@ -62,4 +63,5 @@ class ScriptedModel:
                 "stop_sequence": None,
                 "usage": usage,
             }
+            | ({"container": reply["container"]} if "container" in reply else {})
         )
