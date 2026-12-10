@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -78,6 +79,23 @@ async def run_request(request: Request, arm: Arm, benchmark: Benchmark, out_dir:
     return rec
 
 
+async def check_fresh_state(benchmark: Benchmark) -> None:
+    """Refuse a benchmark that can change state between requests (a tool without `readOnlyHint`) unless it declares
+    `fresh_state`. Starts one server to read its tool list."""
+    if getattr(benchmark, "fresh_state", False):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        async with Client(benchmark.server(Path(tmp) / "calls.jsonl", Path(tmp) / "state.json")) as client:
+            tools = await client.list_tools()
+    writers = [t.name for t in tools if not (t.annotations and t.annotations.read_only_hint)]
+    if writers:
+        raise ValueError(
+            f"{benchmark.name}: tools {writers} may change state, and the benchmark does not declare fresh_state. Set"
+            " fresh_state = True only if server() gives every request the same starting state (a fixture copied"
+            " fresh, or a reset), or mark read-only tools with readOnlyHint."
+        )
+
+
 @dataclass
 class PairedRun:
     """Two arms on every `pair_every`-th request of a stream (positions k with k % pair_every == pair_offset, k from 1).
@@ -125,6 +143,7 @@ class PairedRun:
         return self.out / arm.label.lower()
 
     async def run(self, stream: Sequence[Request], resume: bool = False, args: dict[str, Any] | None = None) -> None:
+        await check_fresh_state(self.benchmark)
         self.out.mkdir(parents=True, exist_ok=True)
         log_launch(self.out, args or {})
         start = (

@@ -36,6 +36,8 @@ and the as-run snapshot, show 1,000."""
 
 class WorkBench:
     name = "workbench"
+    fresh_state = True
+    """Each request gets a new server process that loads WorkBench's starting data."""
 
     def __init__(self, root: Path = DEFAULT_ROOT, splits_dir: Path = DEFAULT_SPLITS):
         self.root, self.splits_dir = root, splits_dir

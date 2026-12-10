@@ -43,6 +43,7 @@ class TodoBenchmark:
     name = "todo"
     system_prompt = "You manage the user's to-do list with the tools given. Act without asking for confirmation."
     today = dt.date(2026, 1, 1)
+    fresh_state = True  # server() builds a new list from START for every request
 
     def server(self, call_log: Path, end_state: Path) -> ClientTransport:
         items = list(START)

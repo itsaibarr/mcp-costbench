@@ -6,6 +6,7 @@ and set `status`; the runner adds timings, grading and totals.
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 from dataclasses import asdict
@@ -19,6 +20,19 @@ from mcp_costbench.pricing import USAGE_KEYS
 Record = dict[str, Any]
 
 STATUSES = ("done", "error", "cap_turns", "cap_max_tokens", "cap_timeout", "program_error")
+
+REQUIRED: dict[str, type | tuple[type, ...]] = {
+    "id": str,
+    "arm": str,
+    "status": str,
+    "usd": (int, float),
+    "wall_s": (int, float),
+    "model_calls": list,
+    **dict.fromkeys(USAGE_KEYS, int),
+}
+"""Fields every record in a records file must have, with their types; the rest of the schema is optional."""
+GRADED = {"success": bool, "correct": bool, "n_writes": int}
+"""Grading fields. A file is graded when every record has all three; a file where only some records do is refused."""
 
 
 def new_record(request: Request, arm: str, cfg: ModelConfig, seed: int = 0) -> Record:
@@ -63,3 +77,35 @@ def load_records(directory: Path) -> dict[str, Record]:
         if isinstance(r, dict) and "model_calls" in r:
             out[r["id"]] = r
     return out
+
+
+def read_records(path: Path) -> list[Record]:
+    """Records from a JSON-lines file (`.jsonl` or `.jsonl.gz`), one record per line, each checked against the schema.
+    Raises ValueError naming the line and the problem."""
+    with gzip.open(path, "rt") if path.suffix == ".gz" else path.open() as f:
+        lines = [(n, x) for n, x in enumerate(f, 1) if x.strip()]
+    records = []
+    for n, line in lines:
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{path}:{n}: not JSON ({e.msg})") from None
+        if not isinstance(rec, dict):
+            raise ValueError(f"{path}:{n}: a record must be a JSON object")
+        problems = [f"missing {k!r}" for k in REQUIRED if k not in rec] + [
+            f"{k!r} must be {_names(t)}, got {type(rec[k]).__name__}"
+            for k, t in (REQUIRED | GRADED).items()
+            if k in rec and (not isinstance(rec[k], t) or (t is not bool and isinstance(rec[k], bool)))
+        ]
+        if problems:
+            raise ValueError(f"{path}:{n}: record {rec.get('id', '?')}: " + "; ".join(problems))
+        records.append(rec)
+    graded = [all(k in r for k in GRADED) for r in records]
+    if any(graded) and not all(graded):
+        ungraded = next(r["id"] for r, g in zip(records, graded, strict=False) if not g)
+        raise ValueError(f"{path}: some records are graded and some are not (e.g. {ungraded} lacks {sorted(GRADED)})")
+    return records
+
+
+def _names(t: type | tuple[type, ...]) -> str:
+    return " or ".join(x.__name__ for x in (t if isinstance(t, tuple) else (t,)))

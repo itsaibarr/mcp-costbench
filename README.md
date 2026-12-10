@@ -86,10 +86,33 @@ test, the safety count on do-nothing requests and the verdict. Pass `--stream` a
 confirmatory report (launch it from a git clone, which records the commit): the verdict is then withheld unless every
 expected pair is present and every launch ran the frozen code.
 
+## Report on records you already have
+
+`report` also reads a records file: JSON lines (`.jsonl` or `.jsonl.gz`), one record per request and arm, from any
+harness or provider. No WorkBench, no API key:
+
+```sh
+uvx mcp-costbench report records.jsonl --baseline B0   # the arm under test defaults to the only other arm
+```
+
+Each record needs `id`, `arm`, `status`, `usd`, `wall_s`, `model_calls` and the four token counts (`input_tokens`,
+`output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`); a record that lacks one, or has the wrong
+type, is refused with its line number. Optional fields: `template_id` (the bootstrap cluster; without it each request
+is its own cluster), `action_required` (default true), `setup_s`, `config.model` (for the cache table), and the
+grading fields `success`, `correct` and `n_writes`. Records without grading fields get cost and time ratios and no
+verdict. A file's verdict is always descriptive: a file cannot show the run was complete or ran frozen code.
+
+Besides the comparison, the output has a cache-sensitivity table (the cost ratio at list prices, with caching off, and
+with a cache that never hits), an arm-asymmetry table (where each arm's code ran, cost left out of `usd`, whether times
+were measured), and warnings, for example when the model is not Anthropic's, whose cache prices the ratios assume.
+[`examples/workbench/records.jsonl`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/workbench/records.jsonl)
+is the paper's Test 2 in this format; its report gives the paper's numbers.
+
 ## Use it on your own tools
 
 A benchmark is one class: a system prompt, a "today", a fresh MCP server per request that logs tool calls and writes
-its end state, and a grader. [`examples/todo_benchmark.py`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/todo_benchmark.py) is a complete one in about
+its end state, and a grader. If a tool can change state (no `readOnlyHint`), the benchmark must also declare
+`fresh_state = True`, promising that every request starts from the same state; otherwise a paired run refuses to start. [`examples/todo_benchmark.py`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/todo_benchmark.py) is a complete one in about
 100 lines; [`src/mcp_costbench/benchmarks/workbench/`](https://github.com/itsaibarr/mcp-costbench/tree/main/src/mcp_costbench/benchmarks/workbench/) is the paper's.
 
 ```python
@@ -131,7 +154,7 @@ no real credentials, or behind a real sandbox.
 | `src/mcp_costbench/benchmarks/workbench/` | WorkBench adapter: MCP server, sandbox, grading |
 | `benchmarks/workbench/splits/` | The request sets (generated with WorkBench's own generator, seed 20261206) |
 | `paper/` | Paper (Markdown and PDF, with its build), released records, schema, the values `repro` checks |
-| `examples/workbench/` | The Monty check for CodeMode on WorkBench (`monty-check.md`) |
+| `examples/workbench/` | The paper's Test 2 as a records file (`records.jsonl`); the Monty check for CodeMode |
 | `tests/` | Golden equivalence with the as-run code, runner, the added arms, stats, the example |
 | `vendor/workbench/` | WorkBench, vendored unchanged (MIT, see its `LICENSE`) |
 

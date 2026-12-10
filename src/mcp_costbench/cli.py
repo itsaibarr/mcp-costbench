@@ -1,7 +1,7 @@
 """mcp-costbench: compare agent designs on the same MCP tools for cost, speed and success.
 
 run     a paired run of the tool-calling loop against another design on WorkBench (spends API credit)
-report  the pre-registered comparison of a finished run
+report  the pre-registered comparison of a finished run, or the comparison of two arms in a records file
 repro   rebuild the paper's tables from the released records and diff them against the printed values
 replay  rebuild a released program writer's records on fresh servers, at no model cost
 """
@@ -27,8 +27,8 @@ from mcp_costbench.config import PAPER_MODEL, TEST2_PROGRAM, ModelConfig, Progra
 from mcp_costbench.llm import ModelClient, anthropic_client
 from mcp_costbench.pricing import PriceTable
 from mcp_costbench.provenance import REPO_ROOT, load_launches
-from mcp_costbench.records import load_records, write_json
-from mcp_costbench.report import compare, validity
+from mcp_costbench.records import load_records, read_records, write_json
+from mcp_costbench.report import compare, report_file, validity
 from mcp_costbench.repro import compute, differences
 from mcp_costbench.runner import Arm, PairedRun, run_request
 
@@ -78,8 +78,10 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--spend-log", type=Path, help="default: <out>/spend.jsonl")
     run.add_argument("--resume", action="store_true")
 
-    rep = sub.add_parser("report", help="pre-registered comparison of a finished run")
-    rep.add_argument("run", type=Path)
+    rep = sub.add_parser("report", help="pre-registered comparison of a finished run, or of a records file")
+    rep.add_argument("run", type=Path, help="a run folder, or a records file (.jsonl or .jsonl.gz) holding two arms")
+    rep.add_argument("--baseline", default=LOOP, help="records file: the baseline arm (default: %(default)s)")
+    rep.add_argument("--test", help="records file: the arm under test (default: the only other arm)")
     rep.add_argument("--program", choices=list(PROGRAMS), default="p4")
     rep.add_argument("--no-review", action="store_true", help="confirmatory: the run was launched with --no-review")
     rep.add_argument("--stream", help="confirmatory: the run's stream; checks every expected pair is present")
@@ -172,6 +174,14 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    if args.run.is_file():
+        try:
+            prices = PriceTable.from_file(args.prices) if args.prices else PriceTable()
+            print(json.dumps(report_file(read_records(args.run), args.baseline, args.test, prices), indent=1))
+        except ValueError as e:
+            print(f"cannot report: {e}", file=sys.stderr)
+            return 2
+        return 0
     workbench = WorkBench(args.workbench, args.splits)
     loop, program = load_records(args.run / LOOP.lower()), load_records(args.run / args.program)
     expected, planned = None, None
