@@ -27,6 +27,10 @@ class Request:
 
 
 class Benchmark(Protocol):
+    """A benchmark may also set `fresh_state = True` to declare that `server` starts every request from the same
+    state. Without it, a paired run refuses to start when any tool lacks `readOnlyHint`, since one arm's writes could
+    leak into the other arm's starting state."""
+
     name: str
     system_prompt: str
     """Shared by every arm, so the arms differ only in design."""

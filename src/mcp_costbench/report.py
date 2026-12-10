@@ -9,7 +9,7 @@ action-required requests:
 - safety: on do-nothing requests, A changed the end state no more often than B.
 
 The verdict is withheld (reported as descriptive only) when the run is incomplete, unpaired, or was not launched at
-the frozen code.
+the frozen code. A records file (`report_file`) is always descriptive, and an ungraded one gets no verdict at all.
 """
 
 from __future__ import annotations
@@ -24,10 +24,19 @@ from pathlib import Path
 from typing import Any
 
 from mcp_costbench.benchmark import Request
-from mcp_costbench.pricing import USAGE_KEYS, PriceTable
+from mcp_costbench.pricing import USAGE_KEYS, Price, PriceTable
 from mcp_costbench.provenance import REPO_ROOT, same_code
-from mcp_costbench.records import Record, online_s
-from mcp_costbench.stats import PairedStats, equal_template_weights, mcnemar_exact, paired, ratio, wilson_ub
+from mcp_costbench.records import GRADED, Record, online_s
+from mcp_costbench.stats import (
+    PairedStats,
+    by_template,
+    equal_template_weights,
+    mcnemar_exact,
+    paired,
+    ratio,
+    template_bootstrap,
+    wilson_ub,
+)
 
 
 @dataclass(frozen=True)
@@ -80,7 +89,7 @@ def validity(
     """Reasons to withhold the verdict; empty when the run is complete, paired, used one model configuration, and
     every launch ran the frozen code with the planned arguments."""
     reasons = []
-    configs = {json.dumps(r["config"], sort_keys=True) for r in [*a.values(), *b.values()]}
+    configs = {json.dumps(r.get("config"), sort_keys=True) for r in [*a.values(), *b.values()]}
     if len(configs) > 1:
         reasons.append(f"mixed configuration: {len(configs)} different model configs across the records")
     for m in launches or []:
@@ -104,8 +113,9 @@ def validity(
 
 
 def arm_summary(records: Sequence[Record]) -> dict[str, Any]:
+    graded = all("success" in r for r in records)
     return {
-        "success": f"{sum(r['success'] for r in records)}/{len(records)}",
+        **({"success": f"{sum(r['success'] for r in records)}/{len(records)}"} if graded else {}),
         "usd per request": round(st.mean(r["usd"] for r in records), 5),
         "online mean s": round(st.mean(map(online_s, records)), 3),
         "online p50 s": round(st.median(map(online_s, records)), 3),
@@ -142,7 +152,7 @@ def arm_breakdown(records: Sequence[Record], prices: PriceTable) -> dict[str, fl
 
 def review_figures(a: Mapping[str, Record], ids: Sequence[str]) -> dict[str, Any]:
     """How often the program writer's review step ran, and what it cost."""
-    calls = [c for i in ids for c in a[i]["model_calls"] if c.get("kind") == "review"]
+    calls = [c for i in ids for c in a[i].get("model_calls", []) if c.get("kind") == "review"]
     reviewed = sum(bool(a[i].get("review")) for i in ids)
     usd = sum(a[i]["usd"] for i in ids)
     return {
@@ -242,3 +252,153 @@ def subgroups(
         }
         for g, sel in sorted(groups.items())
     }
+
+
+def requests_from(records: Sequence[Record]) -> dict[str, Request]:
+    """Requests as records describe them. The bootstrap cluster is the record's `template_id`, or the request id when
+    it has none (each request its own cluster); a record without `action_required` counts as action-required. Where
+    arms disagree, the last record wins: pass the baseline's last."""
+    return {
+        r["id"]: Request(
+            id=r["id"],
+            task="",
+            template_id=r.get("template_id") or r["id"],
+            action_required=r.get("action_required", True),
+        )
+        for r in records
+    }
+
+
+def describe(
+    a: Mapping[str, Record], b: Mapping[str, Record], ids: Sequence[str], template_of: Mapping[str, str]
+) -> dict[str, Any]:
+    """Cost and time of A against B for ungraded records: no success figures and no winner."""
+
+    def statistic(sel: list[str]) -> tuple[float, ...]:
+        ra, rb = [a[i] for i in sel], [b[i] for i in sel]
+        return (
+            ratio(sum(r["usd"] for r in ra), sum(r["usd"] for r in rb)),
+            ratio(st.mean(map(online_s, ra)), st.mean(map(online_s, rb))),
+            ratio(st.median(map(online_s, ra)), st.median(map(online_s, rb))),
+        )
+
+    usd, mean, p50 = template_bootstrap(ids, template_of, statistic)
+    return {
+        "pairs": len(ids),
+        "templates": len(by_template(ids, template_of)),
+        "A": arm_summary([a[i] for i in ids]),
+        "B": arm_summary([b[i] for i in ids]),
+        "usd ratio": usd._asdict(),
+        "online mean ratio": mean._asdict(),
+        "online p50 ratio": p50._asdict(),
+        "verdict": "none: the records are ungraded (no success, correct or n_writes), so only cost and time compare",
+    }
+
+
+CACHE_SCENARIOS = ("list prices", "no cache", "cold cache")
+"""Cost recomputed from token counts at list prices: as billed; with caching off (every prompt token at the input
+price); and with a cache that never hits (every cached token written, none read)."""
+
+
+def scenario_usd(rec: Record, p: Price, scenario: str) -> float:
+    fresh, out = rec["input_tokens"], rec["output_tokens"]
+    write, read = rec["cache_creation_input_tokens"], rec["cache_read_input_tokens"]
+    if scenario == "no cache":
+        dollars = (fresh + write + read) * p.input + out * p.output
+    elif scenario == "cold cache":
+        dollars = fresh * p.input + (write + read) * p.cache_write + out * p.output
+    else:
+        dollars = fresh * p.input + write * p.cache_write + read * p.cache_read + out * p.output
+    return float(dollars) / 1e6
+
+
+def cache_sensitivity(
+    a: Mapping[str, Record], b: Mapping[str, Record], ids: Sequence[str], prices: PriceTable
+) -> dict[str, Any]:
+    """The cost ratio A / B as recorded and under each cache scenario. Long-prompt surcharges are left out."""
+    try:
+        price = {i: (prices[a[i]["config"]["model"]], prices[b[i]["config"]["model"]]) for i in ids}
+    except KeyError as e:
+        return {"n/a": f"needs each record's config.model and its price ({e}); pass --prices"}
+    totals = {"as recorded": (sum(a[i]["usd"] for i in ids), sum(b[i]["usd"] for i in ids))}
+    for sc in CACHE_SCENARIOS:
+        totals[sc] = (
+            sum(scenario_usd(a[i], price[i][0], sc) for i in ids),
+            sum(scenario_usd(b[i], price[i][1], sc) for i in ids),
+        )
+    return {
+        sc: {"A usd": round(ta, 4), "B usd": round(tb, 4), "ratio": round(ratio(ta, tb), 4)}
+        for sc, (ta, tb) in totals.items()
+    }
+
+
+def arm_profile(records: Sequence[Record]) -> dict[str, str]:
+    """What an arm's records say about how it ran, for the asymmetry table: read from the fields this package's arms
+    write (`container_id`, `inner_calls`, `program`, `replayed`); "not recorded" when none is there."""
+
+    def some(key: str) -> bool:
+        return any(key in r for r in records)
+
+    if some("container_id"):
+        code = "Anthropic's code execution container"
+    elif some("inner_calls"):
+        code = "FastMCP CodeMode sandbox (Monty), in the harness process"
+    elif some("program"):
+        code = "the harness process, unsandboxed"
+    else:
+        code = "not recorded"
+    return {
+        "model-written code runs in": code,
+        "cost left out of usd": "code execution container time" if some("container_id") else "not recorded",
+        "times": "not measured (replayed records)" if some("replayed") else "as recorded",
+    }
+
+
+def report_file(
+    records: Sequence[Record], baseline: str, test: str | None = None, prices: PriceTable | None = None
+) -> dict[str, Any]:
+    """The comparison from one records file holding two arms: `test` (default: the only other arm) against
+    `baseline`. Descriptive only: a file cannot show the run was complete or launched at frozen code."""
+    arms = sorted({r["arm"] for r in records})
+    others = [x for x in arms if x != baseline]
+    if baseline not in arms:
+        raise ValueError(f"no records for baseline arm {baseline!r}; the file has {arms}")
+    if test is None and len(others) != 1:
+        raise ValueError(f"name the arm under test (--test): the file has {arms}")
+    test = test or others[0]
+    if test not in arms or test == baseline:
+        raise ValueError(f"no records for arm {test!r} apart from the baseline; the file has {arms}")
+    a = {r["id"]: r for r in records if r["arm"] == test}
+    b = {r["id"]: r for r in records if r["arm"] == baseline}
+    ids = sorted(set(a) & set(b))
+    requests = requests_from([*a.values(), *b.values()])
+    graded = all(k in records[0] for k in GRADED)
+    problems = validity(a, b)
+    warnings = []
+    if graded:
+        out = compare(a, b, requests, withheld=problems)
+    else:
+        if len(ids) < 2:
+            raise ValueError(f"{len(ids)} pairs; the comparison needs at least 2")
+        out = describe(a, b, ids, {i: requests[i].template_id for i in ids})
+        warnings += [p for p in problems if not p.startswith("not confirmatory")]
+    profiles = {"A": arm_profile(list(a.values())), "B": arm_profile(list(b.values()))}
+    models = {r.get("config", {}).get("model") for r in records}
+    if any(m is None or not m.startswith("claude-") for m in models):
+        warnings.append(
+            "cache economics: the cost ratios are the recorded usd; how much caching saves differs a lot between"
+            " providers (Anthropic bills cache writes at 1.25x and reads at 0.1x the input price), so read the"
+            " cache-sensitivity table, which needs each record's config.model and, for a model not built in,"
+            " --prices"
+        )
+    if profiles["A"]["times"] != profiles["B"]["times"]:
+        warnings.append("time: one arm's records are replayed, so time ratios do not compare the two designs")
+    return (
+        {"arms": {"A": test, "B": baseline}}
+        | out
+        | {
+            "cache sensitivity (all pairs)": cache_sensitivity(a, b, ids, prices or PriceTable()),
+            "arm asymmetry": profiles,
+            "warnings": warnings,
+        }
+    )

@@ -27,8 +27,9 @@ All five must pass; CI runs the same commands. No test calls a model API.
 ## Adding a benchmark
 
 Write one class with the members of `mcp_costbench.benchmark.Benchmark` (see `examples/todo_benchmark.py`). Its
-server must be fresh for every request, log every tool call to the given path and write its end state; its grader
-must return at least `correct`, `n_tool_calls` and `n_writes`. Add a test that runs both arms on it with
+server must be fresh for every request (set `fresh_state = True` once it is; a paired run refuses a benchmark with
+write tools that does not), log every tool call to the given path and write its end state; its grader must return at
+least `correct`, `n_tool_calls` and `n_writes`. Add a test that runs both arms on it with
 `ScriptedModel` from `tests/golden/fake.py`.
 
 ## Adding an arm

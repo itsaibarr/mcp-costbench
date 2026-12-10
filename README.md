@@ -86,10 +86,40 @@ test, the safety count on do-nothing requests and the verdict. Pass `--stream` a
 confirmatory report (launch it from a git clone, which records the commit): the verdict is then withheld unless every
 expected pair is present and every launch ran the frozen code.
 
+## Report on records you already have
+
+`report` also reads a records file: JSON lines (`.jsonl` or `.jsonl.gz`), one record per request and arm, from any
+harness or provider. No WorkBench, no API key:
+
+```sh
+uvx mcp-costbench report records.jsonl --baseline B0   # the arm under test defaults to the only other arm
+```
+
+Each record needs `id`, `arm`, `status`, `usd`, `wall_s` and the four token counts in Anthropic's sense:
+`input_tokens` (prompt tokens not read from or written to the cache), `cache_creation_input_tokens`,
+`cache_read_input_tokens` and `output_tokens`. (Some providers report a prompt total that includes cached tokens;
+subtract them first, or the cache table counts them twice.) A record that lacks a field, has the wrong type, or repeats
+a request and arm already in the file is refused with its line number.
+
+Optional fields: `template_id` (the bootstrap cluster; without it each request is its own cluster), `action_required`
+(default true), `setup_s`, `config.model` (for the cache table), `model_calls`, and the grading fields `success`,
+`correct` and `n_writes`. Records without grading fields get cost and time ratios and no verdict. A file's verdict is
+always descriptive: a file cannot show the run was complete or ran frozen code.
+
+Besides the comparison, the output has a cache-sensitivity table (the cost ratio as recorded, at list prices, with
+caching off, and with a cache that never hits), an arm-asymmetry table (where each arm's code ran, cost left out of
+`usd`, whether times were measured; "not recorded" when the records do not say), and warnings, for example when the
+model is not Anthropic's. The released records are files of this kind; the report on Test 2 gives the paper's numbers:
+
+```sh
+uvx mcp-costbench report paper/data/test2.jsonl.gz   # in a clone, or download it from the dataset
+```
+
 ## Use it on your own tools
 
 A benchmark is one class: a system prompt, a "today", a fresh MCP server per request that logs tool calls and writes
-its end state, and a grader. [`examples/todo_benchmark.py`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/todo_benchmark.py) is a complete one in about
+its end state, and a grader. If a tool can change state (no `readOnlyHint`), the benchmark must also declare
+`fresh_state = True`, promising that every request starts from the same state; otherwise a paired run refuses to start. [`examples/todo_benchmark.py`](https://github.com/itsaibarr/mcp-costbench/blob/main/examples/todo_benchmark.py) is a complete one in about
 100 lines; [`src/mcp_costbench/benchmarks/workbench/`](https://github.com/itsaibarr/mcp-costbench/tree/main/src/mcp_costbench/benchmarks/workbench/) is the paper's.
 
 ```python
