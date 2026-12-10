@@ -1,9 +1,10 @@
 # mcp-costbench
 
-Measure what an LLM agent costs, how long it takes and how often it succeeds over the same MCP tools, for two
-designs: the standard **tool-calling loop** and a **program writer** that answers each request with one Python program
-that calls the tools. Runs are paired (both designs on the same requests), intervals come from a template bootstrap,
-and a run is judged against pass rules fixed before it starts.
+Measure what an LLM agent costs, how long it takes and how often it succeeds over the same MCP tools, comparing the
+standard **tool-calling loop** with designs where the model writes code that calls the tools: the paper's **program
+writer** (one Python program per request), Anthropic's **programmatic tool calling** and FastMCP's **CodeMode**. Runs
+are paired (both designs on the same requests), intervals come from a template bootstrap, and a run is judged against
+pass rules fixed before it starts.
 
 This is the code behind the paper *One program instead of a loop: a pre-registered comparison of code-writing and
 tool-calling LLM agents over MCP* ([`paper/pdf/paper.pdf`](https://github.com/itsaibarr/mcp-costbench/blob/main/paper/pdf/paper.pdf)).
@@ -31,12 +32,22 @@ git clone https://github.com/itsaibarr/mcp-costbench && cd mcp-costbench
 uv sync
 ```
 
+The CodeMode designs need the Monty sandbox: `pip install "mcp-costbench[codemode]"` (`uv sync` installs it).
+
 ## Reproduce the paper's tables
 
 No API key, no cost, about 40 seconds:
 
 ```sh
 uv run mcp-costbench repro      # rebuilds 191 printed values from paper/data/ and prints "0 differences"
+```
+
+`replay` goes one step further: it runs every tool call of a released program-writer record again on a fresh WorkBench
+server and grades the end state, so a new design can be compared with the paper's program writer without paying for
+it again. Model calls (tokens and cost) are copied from the release; times are not replayed.
+
+```sh
+uv run mcp-costbench replay --out runs/replay --records paper/data/test2.jsonl.gz --arm P4   # about 15 minutes
 ```
 
 ## Run a comparison
@@ -48,10 +59,25 @@ WorkBench; for another benchmark use the Python API below.
 
 ```sh
 export ANTHROPIC_API_KEY=...
-uv run mcp-costbench run --out runs/demo --program p4 --limit 40 --budget-usd 2
-uv run mcp-costbench run --out runs/demo --program p4 --limit 40 --budget-usd 2 --resume   # after a stop
-uv run mcp-costbench report runs/demo --program p4
+uv run mcp-costbench run --out runs/demo --program ptc --limit 40 --budget-usd 2
+uv run mcp-costbench run --out runs/demo --program ptc --limit 40 --budget-usd 2 --resume   # after a stop
+uv run mcp-costbench report runs/demo --program ptc
 ```
+
+`--program` picks the design paired with the loop:
+
+| `--program` | Design | Where the model's code runs |
+|---|---|---|
+| `p4` | The paper's Test 2 program writer (`--no-review` turns off its review look) | This process, unsandboxed: needs `--unsafe-local` |
+| `p2` | The paper's Test 1 program writer | This process, unsandboxed: needs `--unsafe-local` |
+| `ptc` | Anthropic programmatic tool calling | Anthropic's code execution container |
+| `codemode` | FastMCP CodeMode: `search` and `get_schema`, then `execute` | Monty sandbox, in this process |
+| `codemode-inline` | FastMCP CodeMode: `execute` alone, every tool schema in its description | Monty sandbox, in this process |
+
+Only `p2` and `p4` were run for the paper. `ptc`, `codemode` and `codemode-inline` are tested against scripted model
+replies and a real WorkBench server, not yet against the live API. For `ptc`, `usd` counts tokens only: container time
+is billed separately ($0.05 per container-hour after the organization's free hours), and each record keeps its
+`container_id` and `code_execution_requests` so it can be priced afterwards.
 
 `report` prints the comparison as JSON: per-arm summaries, paired intervals for success, cost and online time, McNemar's
 test, the safety count on do-nothing requests and the verdict. Pass `--stream` and `--freeze <commit>` for a
@@ -88,7 +114,8 @@ Settings are plain dataclasses: `ModelConfig` (model, effort, thinking, turn and
 `ProgramConfig` (rules, compact tool docs, repairs, shape memory, review). `PassRules` holds the decision thresholds.
 
 **Security.** The program writer runs model-written Python with `exec` in the harness process, with full builtins and no
-sandbox: a program can import modules, open files and read environment variables, the API key included. The deadline is
+sandbox: a program can import modules, open files and read environment variables, the API key included. That is why
+the CLI refuses `--program p2` and `p4` without `--unsafe-local`. The deadline is
 checked between program lines: a program that calls `input()`, runs one long C-level operation (`10**10**9`), or catches
 every exception in an endless loop keeps its thread busy until the process ends; only a subprocess sandbox prevents
 that. Its only intended effects are the MCP tool calls, but nothing enforces that. Run it only against test servers with
@@ -102,7 +129,8 @@ no real credentials, or behind a real sandbox.
 | `src/mcp_costbench/benchmarks/workbench/` | WorkBench adapter: MCP server, sandbox, grading |
 | `benchmarks/workbench/splits/` | The request sets (generated with WorkBench's own generator, seed 20261206) |
 | `paper/` | Paper (Markdown and PDF, with its build), released records, schema, the values `repro` checks |
-| `tests/` | Golden equivalence with the as-run code, runner, stats, the example |
+| `examples/workbench/` | The Monty check for CodeMode on WorkBench (`monty-check.md`) |
+| `tests/` | Golden equivalence with the as-run code, runner, the added arms, stats, the example |
 | `vendor/workbench/` | WorkBench, vendored unchanged (MIT, see its `LICENSE`) |
 
 **As-run code.** The paper's runs used an earlier, experiment-shaped version of this harness. Its snapshot,

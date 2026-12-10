@@ -31,6 +31,13 @@ server must be fresh for every request, log every tool call to the given path an
 must return at least `correct`, `n_tool_calls` and `n_writes`. Add a test that runs both arms on it with
 `ScriptedModel` from `tests/golden/fake.py`.
 
+## Adding an arm
+
+An arm has a `label`, a `cfg` (`ModelConfig`), `prices` and `async run(task, client, tools, rec, deadline)` that fills
+the record (see `Arm` in `runner.py`). Test it with `ScriptedModel` from `tests/golden/fake.py`, on a small FastMCP
+server and on WorkBench, as `tests/test_arms.py` does for the replay, programmatic tool calling and CodeMode arms. An
+arm that runs model-written code outside a sandbox must be gated behind `--unsafe-local` in the CLI.
+
 ## Style
 
 Typed (mypy strict), formatted with ruff, line length 120. Prefer the standard library; a new dependency needs a
