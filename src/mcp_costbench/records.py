@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import zlib
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -89,8 +90,11 @@ def load_records(directory: Path) -> dict[str, Record]:
 def read_records(path: Path) -> list[Record]:
     """Records from a JSON-lines file (`.jsonl` or `.jsonl.gz`), one record per line, each checked against the schema.
     Raises ValueError naming the line and the problem."""
-    with gzip.open(path, "rt") if path.suffix == ".gz" else path.open() as f:
-        lines = [(n, x) for n, x in enumerate(f, 1) if x.strip()]
+    try:
+        with gzip.open(path, "rt") if path.suffix == ".gz" else path.open() as f:
+            lines = [(n, x) for n, x in enumerate(f, 1) if x.strip()]
+    except (EOFError, zlib.error, gzip.BadGzipFile) as e:
+        raise ValueError(f"{path}: not a complete gzip file ({e})") from None
     records: list[Record] = []
     seen: dict[tuple[str, str], int] = {}
     for n, line in lines:
@@ -107,6 +111,8 @@ def read_records(path: Path) -> list[Record]:
         ]
         if isinstance(rec.get("model_calls"), list) and not all(isinstance(c, dict) for c in rec["model_calls"]):
             problems.append("'model_calls' must be a list of objects")
+        if isinstance(rec.get("config"), dict) and not isinstance(rec["config"].get("model", ""), str):
+            problems.append("'config.model' must be str")
         if problems:
             raise ValueError(f"{path}:{n}: record {rec.get('id', '?')}: " + "; ".join(problems))
         key = (rec["id"], rec["arm"])

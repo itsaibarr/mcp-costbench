@@ -54,6 +54,7 @@ def subset() -> list[Record]:
         (json.dumps(record("r1", "A", 0.1) | {"action_required": "false"}), "'action_required' must be bool"),
         (json.dumps(record("r1", "A", 0.1) | {"config": "m"}), "'config' must be dict"),
         (json.dumps(record("r1", "A", 0.1) | {"model_calls": [1]}), "'model_calls' must be a list of objects"),
+        (json.dumps(record("r1", "A", 0.1) | {"config": {"model": 5}}), "'config.model' must be str"),
         (json.dumps(record("r0", "A", 0.5)), "request r0 of arm A already appears on line 1"),
     ],
 )
@@ -139,7 +140,9 @@ def test_report_command_reads_a_records_file(
         main(["report", str(write(tmp_path / "ok.jsonl", subset))])
     assert stop.value.code == 0
     assert json.loads(capsys.readouterr().out)["arms"] == {"A": "P4", "B": "B0"}
-    for bad in (write(tmp_path / "bad.jsonl", [{"id": "r1"}]), tmp_path / "missing.jsonl"):
+    cut = tmp_path / "cut.jsonl.gz"
+    cut.write_bytes((RELEASE / "test2.jsonl.gz").read_bytes()[:5000])  # a partial download
+    for bad in (write(tmp_path / "bad.jsonl", [{"id": "r1"}]), tmp_path / "missing.jsonl", cut):
         with pytest.raises(SystemExit) as stop:
             main(["report", str(bad)])
         assert stop.value.code == 2
