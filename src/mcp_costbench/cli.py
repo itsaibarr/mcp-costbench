@@ -228,6 +228,9 @@ def cmd_replay(args: argparse.Namespace) -> int:
     for i, row in rows.items():
         rec = asyncio.run(run_request(requests[i], arm, workbench, folder))
         write_json(folder / f"{i}.json", rec)
-        changed += rec["success"] != row["success"] or rec["replay_mismatches"] > 0
-    print(f"{len(rows)} records in {folder}; {changed} differ from the release (grade or a tool call's error flag)")
+        # a server that failed to start leaves no replay_mismatches; its status then differs from the release
+        changed += (
+            rec["status"] != row["status"] or rec["success"] != row["success"] or rec.get("replay_mismatches", 0) > 0
+        )
+    print(f"{len(rows)} records in {folder}; {changed} differ from the release (status, grade or a call's error flag)")
     return 1 if changed else 0
